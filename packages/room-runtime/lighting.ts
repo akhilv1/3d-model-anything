@@ -24,12 +24,17 @@ export function configureRenderer(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.1;
+  studioEnvironment(renderer, scene, 0.18);
+}
+
+/** The neutral RoomEnvironment studio, used as the start for rooms and as the lighting for objects. */
+export function studioEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene, intensity: number) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const studio = new RoomEnvironment();
   replaceEnvironment(scene, pmrem.fromScene(studio, 0.04));
   studio.dispose();
   pmrem.dispose();
-  scene.environmentIntensity = 0.18;
+  scene.environmentIntensity = intensity;
 }
 
 /**

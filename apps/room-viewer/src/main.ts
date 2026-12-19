@@ -4,7 +4,8 @@ import { showLayout } from './layout';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
-import { ROOMS, roomById, type BuiltRoom } from '../../../demos/index';
+import { ROOMS, captureParam, roomById, type BuiltRoom } from '../../../demos/index';
+import { mountComputePanel } from './compute-panel';
 import type { RoomModule } from '../../../packages/room-runtime/types';
 import { configureRenderer, disposeMirror } from '../../../packages/room-runtime/lighting';
 import { disposeObjects } from '../../../packages/room-runtime/dispose';
@@ -88,10 +89,24 @@ function resolution(ratio: number) {
 // --- Rooms -----------------------------------------------------------------
 
 const walkButton = hud.querySelector<HTMLButtonElement>('[data-mode=walk]')!;
-if (!canvas.requestPointerLock) {
+const canWalk = Boolean(canvas.requestPointerLock);
+if (!canWalk) {
   walkButton.disabled = true;
   walkButton.title = 'Walking requires a browser with mouse pointer lock.';
 }
+const playButton = document.querySelector<HTMLButtonElement>('.play-link')!;
+/** Rooms can be walked; a scanned object is orbited close up. */
+function applyCaptureKind(next: BuiltRoom) {
+  const object = next.kind === 'object';
+  walkButton.disabled = object || !canWalk;
+  walkButton.title = object ? 'Objects are viewed by orbiting.' : canWalk ? '' : 'Walking requires a browser with mouse pointer lock.';
+  playButton.disabled = object;
+  const bounds = new THREE.Box3().setFromObject(next.group);
+  const span = bounds.isEmpty() ? 1 : bounds.getSize(new THREE.Vector3()).length();
+  orbit.minDistance = object ? Math.max(0.02, span * 0.15) : 0.25;
+  minNear = object ? 0.002 : 0.05;
+}
+let minNear = 0.05;
 
 const roomSelect = document.querySelector<HTMLDivElement>('[data-group="room"]')!;
 for (const r of ROOMS) {
@@ -125,7 +140,7 @@ async function prepareRendering() {
     // A cached room may still have its previous camera's cutaway applied.
     owner.walls.forEach(w => { w.group.visible = true; });
     owner.ceiling.forEach(c => { c.visible = true; });
-    statusEl.textContent = 'Preparing room lighting…';
+    statusEl.textContent = 'Preparing lighting…';
     pipeline.setSceneRenderer();
     await precompileRoomRendering(renderer, scene, owner, camera);
     if (room !== owner) return;
@@ -190,6 +205,7 @@ async function loadRoom(id: string, updated?: RoomModule) {
   slowFrames = fastFrames = 0;
   scene.add(room.group, room.lights);
   roomBounds.setFromObject(room.group);
+  applyCaptureKind(room);
   // The assembled house currently has no combined scan reference.
   hud.querySelectorAll<HTMLButtonElement>('[data-source]').forEach(button => {
     button.disabled = room?.referenceAvailable === false && ['scan', 'overlay'].includes(button.dataset.source ?? '');
@@ -212,7 +228,8 @@ async function loadRoom(id: string, updated?: RoomModule) {
   activate('room', mod.id);
   statusEl.textContent = mod.label;
   const url = new URL(location.href);
-  if (url.searchParams.get('room') !== mod.id) url.searchParams.delete('camera');
+  if (captureParam(url.searchParams) !== mod.id) url.searchParams.delete('camera');
+  url.searchParams.delete('capture');
   url.searchParams.set('room', mod.id);
   history.replaceState(null, '', url);
   loaderEl.classList.add('done');
@@ -620,7 +637,7 @@ function renderFrame(time: number) {
   if (pipeline.ao !== effects) { pipeline.ao = effects; dirty = true; }
   if (dirty || moved) {
     updateCutaway();
-    updateCameraDepth(camera, roomBounds, mode === 'orbit' && (source === 'model' || source === 'wireframe'));
+    updateCameraDepth(camera, roomBounds, mode === 'orbit' && (source === 'model' || source === 'wireframe'), minNear);
     if (source === 'wireframe') renderWireframe();
     else pipeline.render();
     renderedFrames++;
@@ -658,7 +675,8 @@ if (import.meta.hot) {
   });
 }
 
-await loadRoom(new URLSearchParams(location.search).get('room') ?? ROOMS[0].id);
+await loadRoom(captureParam(new URLSearchParams(location.search)) ?? ROOMS[0].id);
+mountComputePanel(document.querySelector<HTMLElement>('#compute')!);
 
 const initialView = new URLSearchParams(location.search).get('view');
 if (initialView === 'layout' || initialView === 'knolling') setMode(initialView);

@@ -1,0 +1,67 @@
+{
+  "$comment": "Copy to compute.config.json (ignored by Git) and fill in the placeholders (NEO_MAC_PRO_HOST, *_MODEL_NAME). Secrets never go in this file: each endpoint names the environment variable that holds its key or token. Any OpenAI-compatible server works (vLLM, llama.cpp, OpenAI).",
+  "activeProfile": "local",
+  "profiles": {
+    "local": {
+      "label": "This computer (original workflow)",
+      "description": "Everything runs here: your coding agent uses its own model, helper scripts run locally, and render-vs-photo checks use the metrics script.",
+      "llm": null,
+      "vision": null,
+      "worker": null
+    },
+    "neo-mac-pro": {
+      "label": "neo-Mac-pro",
+      "description": "Local model server for the coding/modeling loop, an optional vision model, and the reconstruction worker on the GPU server.",
+      "llm": {
+        "baseUrl": "http://NEO_MAC_PRO_HOST:8000/v1",
+        "model": "SERVED_MODEL_NAME",
+        "apiKeyEnv": "NEO_LLM_API_KEY"
+      },
+      "vision": {
+        "enabled": false,
+        "baseUrl": "http://NEO_MAC_PRO_HOST:8001/v1",
+        "model": "SERVED_VISION_MODEL_NAME",
+        "apiKeyEnv": "NEO_VISION_API_KEY"
+      },
+      "worker": {
+        "baseUrl": "http://NEO_MAC_PRO_HOST:8765",
+        "tokenEnv": "NEO_WORKER_TOKEN"
+      }
+    },
+    "openai": {
+      "label": "OpenAI API",
+      "description": "OpenAI's hosted models for the modeling loop and the vision check; helper scripts and reconstruction stay on this computer unless you add a worker.",
+      "llm": {
+        "baseUrl": "https://api.openai.com/v1",
+        "model": "OPENAI_MODEL_NAME",
+        "apiKeyEnv": "OPENAI_API_KEY"
+      },
+      "vision": {
+        "enabled": true,
+        "baseUrl": "https://api.openai.com/v1",
+        "model": "OPENAI_VISION_MODEL_NAME",
+        "apiKeyEnv": "OPENAI_API_KEY"
+      },
+      "worker": null
+    },
+    "neo-mac-pro+openai-vision": {
+      "label": "neo-Mac-pro with OpenAI vision",
+      "description": "Local model loop and reconstruction on neo-Mac-pro; render-vs-photo review by an OpenAI vision model.",
+      "llm": {
+        "baseUrl": "http://NEO_MAC_PRO_HOST:8000/v1",
+        "model": "SERVED_MODEL_NAME",
+        "apiKeyEnv": "NEO_LLM_API_KEY"
+      },
+      "vision": {
+        "enabled": true,
+        "baseUrl": "https://api.openai.com/v1",
+        "model": "OPENAI_VISION_MODEL_NAME",
+        "apiKeyEnv": "OPENAI_API_KEY"
+      },
+      "worker": {
+        "baseUrl": "http://NEO_MAC_PRO_HOST:8765",
+        "tokenEnv": "NEO_WORKER_TOKEN"
+      }
+    }
+  }
+}

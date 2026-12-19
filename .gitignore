@@ -15,3 +15,7 @@ data/scans/
 apps/house-capture/release/screenshots/
 
 HouseCapture.xcodeproj/
+
+# Compute endpoints and worker settings are machine-specific (hosts); secrets live in env vars
+compute.config.json
+tools/worker/worker.json

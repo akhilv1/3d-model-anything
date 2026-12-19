@@ -1,0 +1,17 @@
+{
+  "$comment": "Copy to worker.json on neo-Mac-pro and adjust. Extra tasks run only the commands listed here; clients can only choose a task name and send options, which reach the command as a JSON file ({options}).",
+  "gpu": "2",
+  "concurrency": 1,
+  "python": "python3",
+  "maxUploadGB": 20,
+  "timeout": 10800,
+  "env": {},
+  "tasks": {
+    "colmap_sfm": {
+      "description": "Example: COLMAP structure-from-motion on the uploaded photos (edit the script path)",
+      "argv": ["/opt/3dma/colmap_sfm.sh", "{input}", "{output}", "{options}"],
+      "gpu": "2",
+      "timeout": 14400
+    }
+  }
+}

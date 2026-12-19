@@ -3,8 +3,13 @@ import type { WallDef } from './walls';
 
 export type V3 = [number, number, number];
 
-/** A rebuilt room, ready to drop into the viewer (or the capture page) */
+/** What a capture describes: a walkable space, or one object on a support surface. */
+export type CaptureKind = 'room' | 'object';
+
+/** A rebuilt room or object, ready to drop into the viewer (or the capture page) */
 export interface BuiltRoom {
+  /** default 'room'. Objects have no walls/ceiling, cannot be walked, and use close-up cameras. */
+  kind?: CaptureKind;
   layout?: RoomLayout;
   group: THREE.Group;
   lights: THREE.Group;
@@ -33,7 +38,9 @@ export interface BuiltRoom {
   walkable(x: number, z: number): boolean;
   camera: { orbit: V3; target: V3; walk: V3; walkLook: V3 };
   /** where to capture the room's own environment map from, and an optional mirror */
-  environment: { center: V3; intensity: number; mirror?: THREE.MeshStandardMaterial; mirrorAt?: V3 };
+  environment: { center: V3; intensity: number; mirror?: THREE.MeshStandardMaterial; mirrorAt?: V3;
+    /** light with the neutral studio environment instead of a capture of the scene (objects) */
+    studio?: boolean };
   /** the source capture for Scan/Overlay: the textured scan, or RoomPlan's boxes */
   loadReference(onProgress?: (p: number) => void): Promise<THREE.Object3D>;
   /** reference materials are unlit/baked (scan) or schematic (RoomPlan) */
@@ -74,6 +81,8 @@ export interface PhotoPose {
 export interface RoomModule {
   id: string;
   label: string;
+  /** default 'room'; lets the viewer list objects separately before building them */
+  kind?: CaptureKind;
   build(): Promise<BuiltRoom>;
 }
 

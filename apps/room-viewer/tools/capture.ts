@@ -1,11 +1,14 @@
 import '../src/asset-base';
 // Measuring / comparison renders of a room's reference (scan) and the rebuilt model.
-// /tools/capture.html?room=<id>&src=scan|model&...
+// /tools/capture.html?room=<id>&src=scan|model|depth&...   (capture=<id> is the same as room=<id>)
 //   view=top|up|n|s|e|w&ppm=200&cut=<m>   orthographic plan/elevation with a meter grid
 //   cam=x,y,z&look=x,y,z&fov=50&size=WxH   perspective
-//   photo=N&size=W                          the exact camera of posed photo N (House Capture rooms)
+//   photo=N&size=W                          the exact camera of posed photo N (House Capture rooms/objects)
+//   src=depth                               the model's camera-space depth, 0.1 mm per unit as 24-bit RGB
+//                                           (R·65536 + G·256 + B; 0 = nothing), no antialiasing, for photo_metrics.py
+//   stage=0|1                               objects: hide/show the support surface (default: shown, hidden for depth)
 import * as THREE from 'three';
-import { roomById } from '../../../demos/index';
+import { captureParam, roomById } from '../../../demos/index';
 import { configureRenderer } from '../../../packages/room-runtime/lighting';
 import { applyRoomRendering, createPipeline } from '../../../packages/room-runtime/render';
 
@@ -16,18 +19,33 @@ if (import.meta.hot) import.meta.hot.accept('../../../demos/index', () => {});
 const params = new URLSearchParams(location.search);
 const view = params.get('view') ?? 'top';
 const src = params.get('src') ?? 'scan';
-const ppm = Number(params.get('ppm') ?? 200);
-const pad = 0.25;
+const room = await roomById(captureParam(params)).build();
+const isObject = room.kind === 'object';
+const ppm = Number(params.get('ppm') ?? (isObject ? 2500 : 200));
 
-const room = await roomById(params.get('room')).build();
+// The support surface is context, not part of the object: leave it out of depth/silhouette renders.
+const stage = room.group.getObjectByName('support-surface');
+if (stage) stage.visible = params.has('stage') ? params.get('stage') !== '0' : src !== 'depth';
 
-// room bounds from its walls
+// footprint bounds: a room's walls, or the object's own box
 const bb = new THREE.Box2();
+let objectTop = 0;
 for (const { def } of room.walls) {
   bb.expandByPoint(new THREE.Vector2(def.origin.x, def.origin.z));
   const end = def.origin.clone().addScaledVector(def.u, def.length);
   bb.expandByPoint(new THREE.Vector2(end.x, end.z));
 }
+if (!room.walls.length) {
+  const box = new THREE.Box3();
+  for (const child of room.group.children) if (child !== stage) box.expandByObject(child);
+  if (!box.isEmpty()) {
+    bb.expandByPoint(new THREE.Vector2(box.min.x, box.min.z)).expandByPoint(new THREE.Vector2(box.max.x, box.max.z));
+    objectTop = box.max.y;
+  }
+}
+const span = bb.isEmpty() ? 1 : Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, objectTop);
+const pad = isObject ? Math.max(0.01, span * 0.15) : 0.25;
+const near = isObject ? 0.002 : 0.02;
 
 type Axis = 'x' | 'y' | 'z';
 interface ViewDef {
@@ -39,14 +57,15 @@ interface ViewDef {
 }
 const X: [number, number] = [bb.min.x - pad, bb.max.x + pad];
 const Z: [number, number] = [bb.min.y - pad, bb.max.y + pad];
-const Y: [number, number] = [-0.1, room.wallTop + 0.45];
+const Y: [number, number] = isObject ? [-pad, Math.max(room.wallTop, objectTop) + pad] : [-0.1, room.wallTop + 0.45];
 const views: Record<string, ViewDef> = {
-  top: { dir: new THREE.Vector3(0, -1, 0), up: new THREE.Vector3(0, 0, -1), h: ['x', ...X, 1], v: ['z', ...Z, -1], cut: room.wallTop - 0.05 },
-  n: { dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0), h: ['x', ...X, 1], v: ['y', ...Y, 1], cut: bb.max.y - 0.1 },
-  s: { dir: new THREE.Vector3(0, 0, 1), up: new THREE.Vector3(0, 1, 0), h: ['x', ...X, -1], v: ['y', ...Y, 1], cut: bb.min.y + 0.1 },
-  e: { dir: new THREE.Vector3(1, 0, 0), up: new THREE.Vector3(0, 1, 0), h: ['z', ...Z, 1], v: ['y', ...Y, 1], cut: bb.min.x + 0.1 },
-  w: { dir: new THREE.Vector3(-1, 0, 0), up: new THREE.Vector3(0, 1, 0), h: ['z', ...Z, -1], v: ['y', ...Y, 1], cut: bb.max.x - 0.1 },
-  up: { dir: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, 1), h: ['x', ...X, 1], v: ['z', ...Z, 1], cut: 1.0 },
+  top: { dir: new THREE.Vector3(0, -1, 0), up: new THREE.Vector3(0, 0, -1), h: ['x', ...X, 1], v: ['z', ...Z, -1], cut: isObject ? Y[1] : room.wallTop - 0.05 },
+  // Rooms cut just inside the opposite wall; objects are viewed from outside their box.
+  n: { dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0), h: ['x', ...X, 1], v: ['y', ...Y, 1], cut: isObject ? Z[1] : bb.max.y - 0.1 },
+  s: { dir: new THREE.Vector3(0, 0, 1), up: new THREE.Vector3(0, 1, 0), h: ['x', ...X, -1], v: ['y', ...Y, 1], cut: isObject ? Z[0] : bb.min.y + 0.1 },
+  e: { dir: new THREE.Vector3(1, 0, 0), up: new THREE.Vector3(0, 1, 0), h: ['z', ...Z, 1], v: ['y', ...Y, 1], cut: isObject ? X[0] : bb.min.x + 0.1 },
+  w: { dir: new THREE.Vector3(-1, 0, 0), up: new THREE.Vector3(0, 1, 0), h: ['z', ...Z, -1], v: ['y', ...Y, 1], cut: isObject ? X[1] : bb.max.x - 0.1 },
+  up: { dir: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, 1), h: ['x', ...X, 1], v: ['z', ...Z, 1], cut: isObject ? Y[0] : 1.0 },
 };
 const def = views[view];
 const cut = params.has('cut') ? Number(params.get('cut')) : def.cut;
@@ -66,7 +85,8 @@ if (photo) {
 }
 
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+// Depth values must not be blended across edges, so depth renders are not antialiased.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: src !== 'depth', preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.setSize(W, H);
 
@@ -75,7 +95,7 @@ scene.background = new THREE.Color('#000');
 
 let camera: THREE.Camera;
 if (photo) {
-  const cam = new THREE.PerspectiveCamera(photo.fovY, photo.aspect, 0.02, 50);
+  const cam = new THREE.PerspectiveCamera(photo.fovY, photo.aspect, near, 50);
   const pos = new THREE.Vector3(...photo.position);
   cam.position.copy(pos);
   cam.up.set(photo.up[0], photo.up[1], photo.up[2]);
@@ -83,12 +103,12 @@ if (photo) {
   camera = cam;
 } else if (persp) {
   const vec = (s: string) => new THREE.Vector3(...s.split(',').map(Number));
-  const cam = new THREE.PerspectiveCamera(Number(params.get('fov') ?? 50), W / H, 0.02, 50);
+  const cam = new THREE.PerspectiveCamera(Number(params.get('fov') ?? 50), W / H, near, 50);
   cam.position.copy(vec(persp));
   cam.lookAt(vec(params.get('look') ?? '0,1,0'));
   camera = cam;
 } else {
-  const cam = new THREE.OrthographicCamera(-W / ppm / 2, W / ppm / 2, H / ppm / 2, -H / ppm / 2, 0, 20);
+  const cam = new THREE.OrthographicCamera(-W / ppm / 2, W / ppm / 2, H / ppm / 2, -H / ppm / 2, 0, isObject ? span * 4 + 1 : 20);
   const center = new THREE.Vector3();
   center[hAxis] = (hMin + hMax) / 2;
   center[vAxis] = (vMin + vMax) / 2;
@@ -100,8 +120,35 @@ if (photo) {
   camera = cam;
 }
 
+/** Camera-space depth (distance along the view axis) as 24-bit RGB in 0.1 mm units. Works for
+ * instanced/batched meshes because it reuses MeshDepthMaterial's vertex stage. */
+function linearDepthMaterial() {
+  const material = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying float vViewDepth;\nvoid main() {')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n\tvViewDepth = -mvPosition.z;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'varying float vViewDepth;\nvoid main() {')
+      .replace(/}\s*$/, `  float q = clamp(floor(vViewDepth * 10000.0 + 0.5), 1.0, 16777215.0);
+  float r = floor(q / 65536.0);
+  float g = floor((q - r * 65536.0) / 256.0);
+  gl_FragColor = vec4(r / 255.0, g / 255.0, (q - r * 65536.0 - g * 256.0) / 255.0, 1.0);
+}`);
+  };
+  return material;
+}
+
 let drawFrame: () => void;
-if (src === 'scan') {
+if (src === 'depth') {
+  renderer.toneMapping = THREE.NoToneMapping;
+  scene.add(room.group);
+  room.optimize?.({ static: true });
+  scene.overrideMaterial = linearDepthMaterial();
+  drawFrame = () => renderer.render(scene, camera);
+  drawFrame();
+  document.body.dataset.depth = JSON.stringify({ unit: 0.0001, encoding: 'rgb24', zero: 'empty' });
+} else if (src === 'scan') {
   drawFrame = () => renderer.render(scene, camera);
   scene.add(await room.loadReference());
   renderer.render(scene, camera);

@@ -10,14 +10,14 @@
   <body>
     <header class="viewer-topbar">
       <a class="brand" href="/" aria-label="3D Model Anything home"><span class="brand-mark" aria-hidden="true">⌂</span> 3D Model Anything</a>
-      <output id="viewer-status" aria-live="polite">Loading room…</output>
+      <output id="viewer-status" aria-live="polite">Loading…</output>
       <button id="controls-toggle" aria-expanded="false" aria-controls="sidebar">Controls</button>
     </header>
-    <aside id="sidebar" aria-label="Room controls">
+    <aside id="sidebar" aria-label="Viewer controls">
       <div id="hud" hidden>
         <section class="control-section">
-          <h2>Rooms <span class="section-note">Explore your space</span></h2>
-          <div class="buttons room-list" data-group="room" aria-label="Choose a room"></div>
+          <h2>Captures <span class="section-note">Rooms and objects</span></h2>
+          <div class="buttons room-list" data-group="room" aria-label="Choose a room or object"></div>
         </section>
         <section class="control-section">
           <h2>View</h2>
@@ -56,6 +56,7 @@
             <p class="help">Save this link to return to the same position and angle.</p>
           </div>
         </section>
+        <section class="control-section compute-section" id="compute" aria-label="Compute endpoints"></section>
         <section class="control-section quality-section">
           <label class="quality-control" for="quality">Render quality</label>
           <select id="quality" aria-label="Rendering quality"><option value="auto">Auto</option><option value="detail">Full detail</option><option value="fast">Fast</option></select>
@@ -69,7 +70,7 @@
         </div>
       </div>
     </aside>
-    <main id="viewport" aria-label="Room viewer">
+    <main id="viewport" aria-label="3D viewer">
       <canvas id="scene"></canvas>
       <section id="layout" hidden aria-label="Overhead room layout"></section>
       <section id="knolling" hidden aria-label="Knolling arrangement"></section>

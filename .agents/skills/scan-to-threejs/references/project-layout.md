@@ -6,14 +6,17 @@ The 3d-model-anything repository provides a runnable viewer and iPhone app:
 - `apps/room-viewer/`: viewer and matched-camera capture page.
 - `packages/room-runtime/`: geometry helpers, wall builders, materials, lighting, rendering and types.
 - `packages/room-physics/`: optional interactive physics.
-- `demos/<id>/`: modeled room implementations; register in `demos/index.ts`.
+- `demos/<id>/`: modeled room and object implementations; register in `demos/index.ts` (`kind: 'object'` for objects; `demos/sample-object/` is a small example).
+- `packages/room-runtime/object-stage.ts`: lighting, support surface, cameras and scan reference for objects.
+- `compute.config.example.json`, `tools/compute/`: compute profiles (local, neo-Mac-pro, OpenAI) and `npm run compute`.
+- `tools/worker/`: the remote worker server for a GPU machine; `docs/neo-mac-pro.md` explains setup.
 - `data/demos/<id>/`: converted room measurements.
 - `data/web-assets/`: browser assets, served at the URL root.
 - `data/captures-in/`, `data/scans/`, `data/captures/`: ignored personal inputs and output evidence.
 
 Run `npm ci`, then `npm run dev` from the project root. `npm run build` checks TypeScript and creates the viewer build; `npm run preview` serves it. The public demo contains only the detailed office. It intentionally excludes raw reference scans and photo collections. Add your own assets and room module to use Scan/Overlay and photo comparisons.
 
-Capture is available at `/tools/capture.html`. `cap.sh`, `cmp.sh`, and `cmp_photo.sh` detect this repository layout from the working directory. Set `CAP_URL=http://localhost:5188` for the default viewer server. Override `CAP_OUT`, `PHOTO_DIR`, `CAP_SESSION`, or `CAP_QUERY` as needed. Outside this layout helpers default to `captures/` and `public/<room-id>/photos/`; they do not create a viewer application.
+Capture is available at `/tools/capture.html` (`room=` or `capture=` selects a room or object; `src=depth` renders depth for `photo_metrics.py`). `cap.sh`, `cmp.sh`, and `cmp_photo.sh` detect this repository layout from the working directory. Set `CAP_URL=http://localhost:5188` for the default viewer server. Override `CAP_OUT`, `PHOTO_DIR`, `CAP_SESSION`, or `CAP_QUERY` as needed. Outside this layout helpers default to `captures/` and `public/<room-id>/photos/`; they do not create a viewer application.
 
 Use `assets/BRIEF.example.md` as a fictional modeling-brief outline. The old room-specific source templates are not distributed: use the maintained runtime types and example implementations instead.
 

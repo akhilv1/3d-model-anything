@@ -2,13 +2,13 @@
 
 [![Watch the video: 3D Model Anything](docs/images/thumb-1.png)](https://www.youtube.com/watch?v=JGQCcCzuS88)
 
-Capture a room on an iPhone, then use its geometry and photographs to build an editable Three.js scene with an AI coding agent.
+Capture a room or an object on an iPhone or iPad, then use its geometry and photographs to build an editable Three.js scene with an AI coding agent, on your own computer or a GPU server.
 
 [Download the free iPhone app](https://apps.apple.com/app/3d-model-anything/id6825843398) · [Open the office viewer](https://wesbos.github.io/3d-model-anything/) · [App support](https://wesbos.github.io/3d-model-anything/support.html)
 
 This repository includes the **3D Model Anything iPhone app**, a **Three.js viewer**, the **scan-to-threejs agent skill**, and **Wes’s detailed office demo**.
 
-The app records the evidence. The skill guides an agent through measurement, modeling and matched-camera visual comparisons. This is an iterative reconstruction workflow, not a one-click scan-to-perfect-model converter. The current workflow focuses on rooms and interiors.
+The app records the evidence. The skill guides an agent through measurement, modeling and matched-camera visual comparisons. This is an iterative reconstruction workflow, not a one-click scan-to-perfect-model converter. Captures can be rooms and interiors or single objects on a tabletop (see [object captures](.agents/skills/scan-to-threejs/references/object-capture.md)).
 
 ## Run the viewer
 
@@ -34,7 +34,7 @@ The demo includes the reconstructed office and selected textures. Original scans
 
 See [the iPhone app guide](apps/house-capture/README.md) for scanning, sharing and optionally building from source with Xcode.
 
-Export a room or session through the system share sheet and extract it into an ignored `data/captures-in/<room>/` directory. Exports keep the existing `house-capture/5` contract; changing the app name does not change the files.
+Export a room or session through the system share sheet and extract it into an ignored `data/captures-in/<capture>/` directory. For an object, scan it with **Scan a room** on a plain surface and name the room after the object. Exports keep the existing `house-capture/5` contract; changing the app name does not change the files.
 
 ## Use the skill
 
@@ -47,6 +47,24 @@ Example request:
 Start with [the format guide](.agents/skills/scan-to-threejs/references/house-capture.md) and [project layout](.agents/skills/scan-to-threejs/references/project-layout.md). Helpers need Python 3; photo comparisons need Pillow, and optional depth reconstruction needs NumPy, Open3D and Pillow. Capture scripts use the `agent-browser` CLI.
 
 A new room goes in `demos/<id>/` and is registered in `demos/index.ts`. The office example retains its earlier reconstruction layers (`office-v2`, `office-latest`, `office-v4`) to preserve the final geometry.
+
+## Objects
+
+`scripts/bundle_to_object.py` separates an object from the surface it stands on, using LiDAR for scale and bounds and keeping the photos for detail. Object modules use `kind: 'object'` and `buildObjectStage` (studio lighting, contact shadows, close-up cameras). Try `demos/sample-object` in the viewer, or `/tools/capture.html?capture=sample-object&src=model&photo=0`.
+
+## Compute endpoints
+
+`compute.config.example.json` defines profiles: `local` (everything here, the original workflow), `neo-mac-pro` (an OpenAI-compatible model server, an optional vision model, and the reconstruction worker on a GPU server), `openai` (OpenAI's API) and a mixed profile. Copy it to `compute.config.json`, then:
+
+```sh
+npm run compute -- use neo-mac-pro
+npm run compute -- status
+eval "$(npm run --silent compute -- env)"   # point an OpenAI-compatible agent at the profile's model
+```
+
+The viewer's Compute panel (with `npm run dev`) shows and switches the profile. Set up the server with [docs/neo-mac-pro.md](docs/neo-mac-pro.md). Render-vs-photo checks work without a vision model: `photo_metrics.py` reports silhouette, depth, edge and color differences as numbers and sentences (`CAP_METRICS=1` with `cmp_photo.sh`).
+
+Run all helper tests with `npm test` (Python 3, NumPy and Pillow).
 
 ## Privacy and licensing
 

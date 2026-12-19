@@ -7,7 +7,10 @@
     "dev": "vite --config apps/room-viewer/vite.config.ts",
     "build": "tsc && vite build --config apps/room-viewer/vite.config.ts",
     "preview": "vite preview --config apps/room-viewer/vite.config.ts",
-    "textures": "python3 .agents/skills/scan-to-threejs/scripts/fetch_textures.py"
+    "textures": "python3 .agents/skills/scan-to-threejs/scripts/fetch_textures.py",
+    "compute": "node tools/compute/cli.mjs",
+    "worker": "python3 tools/worker/server.py",
+    "test": "python3 -m unittest discover -s .agents/skills/scan-to-threejs/scripts -p 'test_*.py' && python3 -m unittest discover -s tools/worker -p 'test_*.py'"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.20.0",

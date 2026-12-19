@@ -6,7 +6,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { AOSettings, BuiltRoom } from './types';
-import { bakeEnvironment } from './lighting';
+import { bakeEnvironment, studioEnvironment } from './lighting';
 
 const DEFAULT_AO: Required<AOSettings> = { radius: 0.35, distanceExponent: 1.5, thickness: 1, scale: 1.1, samples: 16, intensity: 0.85, halfRes: false };
 
@@ -252,6 +252,11 @@ export function applyRoomRendering(renderer: THREE.WebGLRenderer, scene: THREE.S
       }
     });
   }
-  bakeEnvironment(renderer, scene, e.mirror, new THREE.Vector3(...e.center), e.mirrorAt && new THREE.Vector3(...e.mirrorAt), e.intensity, r.envSize, r.envBounces);
+  if (e.studio) {
+    studioEnvironment(renderer, scene, e.intensity);
+    // static lights and geometry, as after a baked capture: render the shadow maps once
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+  } else bakeEnvironment(renderer, scene, e.mirror, new THREE.Vector3(...e.center), e.mirrorAt && new THREE.Vector3(...e.mirrorAt), e.intensity, r.envSize, r.envBounces);
   off.forEach(([l, i]) => (l.intensity = i));
 }

@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
+import { computeEndpoints } from '../../tools/compute/vite-plugin.mjs';
 
 const app = import.meta.dirname;
 const repository = resolve(app, '../..');
@@ -7,6 +8,7 @@ const repository = resolve(app, '../..');
 export default defineConfig({
   root: app,
   base: process.env.VIEWER_BASE || '/',
+  plugins: [computeEndpoints()],
   optimizeDeps: { include: ['three/addons/objects/Reflector.js'] },
   publicDir: resolve(repository, 'data/web-assets'),
   server: {
