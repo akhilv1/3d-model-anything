@@ -30,7 +30,7 @@ generate() {
   command -v xcodebuild >/dev/null || die "xcodebuild not found: run this on a Mac with Xcode installed"
   command -v xcodegen >/dev/null || die "xcodegen not found: brew install xcodegen"
   (cd "$APP_DIR" && xcodegen generate --quiet)
-  xcodebuild -version | head -1
+  xcodebuild -version
 }
 
 need_signing() {
