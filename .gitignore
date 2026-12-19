@@ -17,7 +17,11 @@ data/exports/
 apps/house-capture/release/screenshots/
 
 HouseCapture.xcodeproj/
+apps/house-capture/Signing.local.xcconfig
 
 # Compute endpoints and worker settings are machine-specific (hosts); secrets live in env vars
 compute.config.json
 tools/worker/worker.json
+# iOS build outputs and local signing/export settings
+apps/house-capture/build/
+apps/house-capture/ExportOptions.local.plist
