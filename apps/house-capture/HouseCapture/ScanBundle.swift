@@ -48,7 +48,7 @@ struct ScanBundle {
   // MARK: rooms + structure
 
   func saveRoom(_ room: CapturedRoom, index: Int) throws {
-    try encoder.encode(room).write(to: file("rooms/room-\(index).json"))
+    try writeJSON(room, to: "rooms/room-\(index).json")
     try? room.export(to: file("rooms/room-\(index).usdz"), exportOptions: .parametric)
     // RoomPlan's detailed object shapes (legs, backs, arms) instead of boxes
     try? room.export(to: file("rooms/room-\(index)-mesh.usdz"), exportOptions: .mesh)
@@ -94,13 +94,13 @@ struct ScanBundle {
   // MARK: photos
 
   func savePhotos(_ photos: [PhotoRecord]) throws {
-    try encoder.encode(photos).write(to: file("photos/photos.json"))
+    try writeJSON(photos, to: "photos/photos.json")
   }
 
   // MARK: manifest
 
   func writeManifest(_ manifest: Manifest) throws {
-    try encoder.encode(manifest).write(to: file("manifest.json"), options: .atomic)
+    try writeJSON(manifest, to: "manifest.json")
   }
 
   var manifest: Manifest? {
@@ -181,7 +181,7 @@ struct ScanBundle {
       if let rgb = frame.rgb { try copy(rgb) }
     }
     try output.savePhotos(selectedPhotos)
-    try encoder.encode(selectedDepth).write(to: output.file("depth/frames.json"))
+    try output.writeJSON(selectedDepth, to: "depth/frames.json")
     room.name = name
     manifest.rooms = [room]
     manifest.photos = "photos/photos.json"
@@ -193,8 +193,13 @@ struct ScanBundle {
     manifest.structureError = nil
     manifest.worldMap = nil
     manifest.worldMapStatus = nil
-    manifest.diagnostics = nil
     try output.writeManifest(manifest)
+  }
+
+  /// Writes an index through a temporary file renamed over the destination, so a crash or a
+  /// power loss mid-write leaves the previous version instead of truncated JSON.
+  func writeJSON<T: Encodable>(_ value: T, to path: String) throws {
+    try encoder.encode(value).write(to: file(path), options: .atomic)
   }
 
   private var encoder: JSONEncoder {
@@ -279,6 +284,47 @@ struct Manifest: Codable {
   var depthFrames: String?
   var depthFrameCount: Int?
   var diagnostics: Diagnostics?
+  var camera: CaptureCamera?
+}
+
+/// How full-resolution stills went during a session
+struct HighResolutionStats: Codable {
+  enum Outcome: String {
+    case requested, kept
+    // asked for, then dropped in favor of the video frame
+    case failed, trackingLimited, notLarger, notSharper, movedAway
+    // not asked for
+    case warm, constrained, inFlight, tooSoon
+  }
+  var requested = 0
+  var kept = 0
+  var dropped: [String: Int] = [:]
+  var skipped: [String: Int] = [:]
+  /// "WxH" of every still the camera returned
+  var deliveredSizes: [String: Int] = [:]
+  /// still sizes the camera's current format offers (iOS 26+), and the one asked for
+  var offeredSizes: [String]?
+  var requestedSize: String?
+  /// the custom photo settings failed once, so ARKit's defaults were used after that
+  var customSettingsFailed: Bool?
+
+  mutating func count(_ outcome: Outcome) {
+    switch outcome {
+    case .requested: requested += 1
+    case .kept: kept += 1
+    case .warm, .constrained, .inFlight, .tooSoon: skipped[outcome.rawValue, default: 0] += 1
+    default: dropped[outcome.rawValue, default: 0] += 1
+    }
+  }
+
+  mutating func delivered(_ size: String) { deliveredSizes[size, default: 0] += 1 }
+
+  /// The largest offered still up to `maxWidth` (saved photos are scaled down anyway, and a
+  /// 48 MP still costs time and memory), or the smallest if all are wider.
+  static func largest(_ sizes: [(Int32, Int32)], maxWidth: Int32 = 4032) -> (Int32, Int32)? {
+    let area = { (s: (Int32, Int32)) in Int64(s.0) * Int64(s.1) }
+    return sizes.filter { $0.0 <= maxWidth }.max { area($0) < area($1) } ?? sizes.min { area($0) < area($1) }
+  }
 }
 
 /// What the capture session actually did, for debugging bundles after the fact
@@ -309,6 +355,8 @@ struct Diagnostics: Codable {
   var resourceSamples: [ResourceSample]?
   var memoryWarnings: Int?
   var configurationChanges: Int?
+  /// full-resolution stills: asked for, kept, dropped or skipped (and why), sizes
+  var highResolution: HighResolutionStats?
 
   struct Failure: Codable, Sendable {
     var t: TimeInterval
@@ -439,6 +487,7 @@ struct PhotoRecord: Codable {
   var highRes: Bool?
   /// camera state when the photo was taken, for normalizing brightness/color across photos
   var camera: CameraState?
+  var motion: PhotoMotion?
 }
 
 /// Exposure + white balance + ARKit's light estimate for one frame
@@ -455,6 +504,36 @@ struct CameraState: Codable {
   /// ARKit ambient light estimate: intensity (lumen, ~1000 = neutral) and color temperature (K)
   var ambientIntensity: Float?
   var colorTemperature: Float?
+  /// autofocus lens position, 0 (near) – 1 (far). Focus shifts the focal length slightly,
+  /// which is why fx varies between photos.
+  var lensPosition: Float?
+}
+
+/// How the camera was moving when a photo was taken, from ARKit poses ~50 ms either side
+/// (or just before, for photos saved immediately). ARKit treats each image as one instant,
+/// but the sensor reads out row by row, so motion skews the image even when it looks sharp.
+struct PhotoMotion: Codable {
+  /// camera velocity, m/s, world space
+  var velocity: [Float]
+  /// rotation rate, rad/s, camera space (sensor orientation: +x right, +y up, +z back)
+  var angularVelocity: [Float]
+  /// speed across the view direction, m/s: the part that shifts near vs far things differently
+  var lateralSpeed: Float
+}
+
+/// The camera ARKit ran during the detail pass
+struct CaptureCamera: Codable {
+  /// AVCaptureDevice.DeviceType, e.g. "AVCaptureDeviceTypeBuiltInWideAngleCamera"
+  var deviceType: String
+  /// video frame size (sensor orientation) and rate
+  var videoWidth: Int
+  var videoHeight: Int
+  var framesPerSecond: Int
+  /// the video format ARKit recommends when taking full-resolution stills (not the stills' size,
+  /// which is in each photo's width/height); nil if unsupported
+  var highResolutionWidth: Int?
+  var highResolutionHeight: Int?
+  var autoFocus: Bool
 }
 
 extension simd_float4x4 {

@@ -48,6 +48,8 @@ Start with [the format guide](.agents/skills/scan-to-threejs/references/house-ca
 
 A new room goes in `demos/<id>/` and is registered in `demos/index.ts`. The office example retains its earlier reconstruction layers (`office-v2`, `office-latest`, `office-v4`) to preserve the final geometry.
 
+Blender export (glTF, deterministic): see [docs/export.md](docs/export.md).
+
 ## Objects
 
 `scripts/bundle_to_object.py` separates an object from the surface it stands on, using LiDAR for scale and bounds and keeping the photos for detail. Object modules use `kind: 'object'` and `buildObjectStage` (studio lighting, contact shadows, close-up cameras). Try `demos/sample-object` in the viewer, or `/tools/capture.html?capture=sample-object&src=model&photo=0`.

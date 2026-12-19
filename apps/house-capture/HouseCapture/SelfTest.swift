@@ -1,4 +1,5 @@
 import ARKit
+import AVFoundation
 import SwiftUI
 import simd
 
@@ -41,6 +42,44 @@ final class SelfTest {
     if ok { passed += 1; log("ok   \(what)") } else { failed += 1; log("FAIL \(what)") }
   }
 
+  private func whiteBalanceSafety() {
+    func gains(_ r: Float, _ g: Float = 1, _ b: Float = 1) -> AVCaptureDevice.WhiteBalanceGains {
+      .init(redGain: r, greenGain: g, blueGain: b)
+    }
+    expect(CameraControl.validGains(gains(1, 2, 4), maximum: 4) == [1, 2, 4], "white balance accepts inclusive device bounds")
+    for value: Float in [.nan, .infinity, -.infinity, 0, 0.99, 4.01] {
+      for v in [gains(value), gains(1, value), gains(1, 1, value)] {
+        expect(CameraControl.validGains(v, maximum: 4) == nil, "white balance rejects invalid channel \(value)")
+      }
+    }
+    for maximum: Float in [.nan, .infinity, -.infinity, 0, 0.99] {
+      expect(CameraControl.validGains(gains(1), maximum: maximum) == nil, "white balance rejects invalid device maximum")
+    }
+    let missing = CameraControl(whiteBalanceDevice: { nil })
+    missing.lockWhiteBalance()
+    expect(!missing.whiteBalanceLocked, "missing camera leaves capture unlocked")
+    let device = WhiteBalanceTestDevice()
+    let control = CameraControl(whiteBalanceDevice: { device })
+    device.supportsLock = false
+    control.lockWhiteBalance(); control.lockWhiteBalance()
+    expect(device.writes.isEmpty && device.locks == 1 && device.unlocks == 1, "unsupported lock writes nothing and is attempted only once per room")
+    control.unlock(); device.supportsLock = true; device.deviceWhiteBalanceGains = gains(.nan)
+    control.lockWhiteBalance()
+    expect(device.writes.isEmpty && !control.whiteBalanceLocked, "invalid camera gains leave mode unchanged")
+    control.unlock(); device.deviceWhiteBalanceGains = gains(2); device.failLock = true
+    control.lockWhiteBalance()
+    expect(device.writes.isEmpty && device.unlocks == 2, "configuration failure performs no mode write or unmatched unlock")
+    control.unlock(); device.failLock = false; control.lockWhiteBalance()
+    expect(control.whiteBalanceLocked && device.writes == [.locked], "supported valid camera locks")
+    device.failLock = true; control.unlock()
+    expect(control.whiteBalanceLocked && device.writes == [.locked], "failed unlock retains truthful state without unsafe write")
+    device.failLock = false; device.supportsAuto = false; control.unlock()
+    expect(control.whiteBalanceLocked && device.writes == [.locked], "unsupported automatic mode is never set")
+    device.supportsAuto = true; control.unlock()
+    expect(!control.whiteBalanceLocked && device.writes == [.locked, .continuousAutoWhiteBalance], "automatic mode restored after access recovers")
+    expect(device.unsafeWrites == 0, "all camera mode writes hold configuration access")
+  }
+
   private func roomExperience() throws {
     expect(!CaptureQuality(percent: 99, walls: 0, photos: 0).ready, "finish signal requires measured room and photos")
     expect(CaptureQuality(percent: 88, walls: 4, photos: 20).ready, "finish signal accepts sufficient coverage")
@@ -78,13 +117,28 @@ final class SelfTest {
     expect(h.rooms.first { $0.id == original.id }?.active?.index == 0 && h.deletedRooms.count == 1, "deleting active version restores previous version and remains recoverable")
   }
 
+  /// Synthetic room in RoomPlan's CapturedRoom JSON shape. JSONSerialization hands back Doubles,
+  /// which `as? [Float]` rejected, so no doorway or wall parsed from a real scan.
+  private func roomJSONParsing() throws {
+    let text = #"{"walls":[{"identifier":"W1","dimensions":[2.0517492,2.1642938,0],"transform":[-0.7317814,0,0.6815395,0,0,0.99999994,0,0,-0.6815394,0,-0.73178136,0,1.4212801,-0.18055037,1.7806723,0.99999994]},{"identifier":"W2","dimensions":[3.25,2.1642938,0],"transform":[0.6815394,0,0.7317813,0,0,0.99999994,0,0,-0.7317813,0,0.6815394,0,-0.4,-0.18055037,0.9,0.99999994]}],"doors":[{"identifier":"D1","parentIdentifier":"W1","category":{"door":{"isOpen":false}},"dimensions":[0.7094916,1.9848472,0],"transform":[-0.7317813,0,0.6815394,0,0,0.99999994,0,0,-0.6815394,0,-0.7317813,0,1.0342455,-0.27027357,2.1411343,0.99999994]}],"openings":[{"identifier":"O1","category":{"opening":{}},"dimensions":[1.0505707,1.9399999,0],"transform":[0.759975,0,-0.6499523,0,0,0.99999994,0,0,0.64995235,0,0.759975,0,-2.0957692,-0.2926972,-2.6524177,0.99999994]}]}"#
+    let json = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] ?? [:]
+    let doors = RoomDoor.parse(json)
+    expect(doors.map(\.id) == ["D1", "O1"], "room JSON doors and openings parse from JSONSerialization doubles (\(doors.count)/2)")
+    expect(abs((doors.first?.width ?? 0) - 0.7094916) < 1e-5 && abs((doors.first?.transform.columns.3.z ?? 0) - 2.1411343) < 1e-5, "door width and position survive the Float narrowing")
+    let walls = RoomJSON.wallSegments(json)
+    expect(walls.count == 2, "room JSON walls parse for the doorway plan (\(walls.count)/2)")
+  }
+
   func run() async -> Bool {
     var houseID: String?
     do {
       try await coveragePerformance()
+      try roomJSONParsing()
+      whiteBalanceSafety()
       trackingRecovery()
       try roomExperience()
       try captureDiagnostics()
+      try highResolutionStats()
       try await previewNormals()
       try await photoTextures()
       houseID = try await tests()
@@ -101,6 +155,24 @@ final class SelfTest {
     }
     log(failed == 0 ? "PASS \(passed)/\(passed)" : "FAILED \(failed) of \(passed + failed)")
     return failed == 0
+  }
+
+  private func highResolutionStats() throws {
+    var stats = HighResolutionStats()
+    stats.count(.requested); stats.count(.requested); stats.count(.kept)
+    stats.count(.notSharper); stats.count(.notSharper); stats.count(.warm)
+    stats.delivered("4032x3024")
+    expect(stats.requested == 2 && stats.kept == 1, "high-res attempts and kept stills are counted")
+    expect(stats.dropped == ["notSharper": 2] && stats.skipped == ["warm": 1], "dropped stills and skipped attempts are counted by reason")
+    expect(stats.deliveredSizes == ["4032x3024": 1], "delivered still sizes are counted")
+    let decoded = try JSONDecoder().decode(HighResolutionStats.self, from: JSONEncoder().encode(stats))
+    expect(decoded.dropped == stats.dropped && decoded.kept == 1, "high-res stats survive JSON")
+    expect(try JSONDecoder().decode(Diagnostics.self, from: Data("{\"worldJumps\":[]}".utf8)).highResolution == nil, "older diagnostics have no high-res stats")
+
+    let sizes: [(Int32, Int32)] = [(2016, 1512), (8064, 6048), (4032, 3024)]
+    expect(HighResolutionStats.largest(sizes)?.0 == 4032, "the largest offered still up to 4032 wide is picked")
+    expect(HighResolutionStats.largest([(8064, 6048), (5712, 4284)])?.0 == 5712, "if every size is wider, the smallest is picked")
+    expect(HighResolutionStats.largest([]) == nil, "no offered sizes picks none")
   }
 
   private func coveragePerformance() async throws {
@@ -399,13 +471,18 @@ final class SelfTest {
       try Data([7, 8, 9]).write(to: source.file(room.mesh!.file))
     }
     for path in ["worldmap.arworldmap", "structure.json", "structure.usdz"] { try Data([0]).write(to: source.file(path)) }
+    var sourceDiagnostics = Diagnostics()
+    sourceDiagnostics.highResolution = HighResolutionStats()
+    sourceDiagnostics.highResolution?.count(.requested)
     try source.writeManifest(Manifest(createdAt: Date(), device: "test", systemVersion: "0", house: houseID, session: s1, zone: zone1.id,
                                       worldMap: "worldmap.arworldmap", rooms: roomRecords, structure: "structure.json", mesh: roomRecords[0].mesh,
-                                      photos: "photos/photos.json", photoCount: 2, depthFrames: "depth/frames.json", depthFrameCount: 2))
+                                      photos: "photos/photos.json", photoCount: 2, depthFrames: "depth/frames.json", depthFrameCount: 2,
+                                      diagnostics: sourceDiagnostics))
     let exported = ScanBundle(url: exportTest.appendingPathComponent("export"))
     try source.exportRoom(index: 2, name: "Renamed room", to: exported.url)
     expect(exported.manifest?.rooms.map(\.index) == [2] && exported.manifest?.rooms.first?.name == "Renamed room", "room export preserves nonzero index and current name")
     expect(exported.photos.map(\.room) == [2] && exported.depthFrames.map(\.room) == [2], "room export filters photo and depth indexes")
+    expect(exported.manifest?.diagnostics?.highResolution?.requested == 1, "room export keeps the session's capture diagnostics")
     expect(exported.manifest?.photoCount == 1 && exported.manifest?.depthFrameCount == 1 && exported.manifest?.mesh?.file == "mesh/room-2.ply", "room export updates counts and mesh reference")
     expect(exported.manifest?.worldMap == nil && exported.manifest?.structure == nil, "room export clears session-wide references")
     for path in [photo.file, depth.file, depth.confidence, depth.rgb!, "rooms/room-2.json", "mesh/room-2.ply"] {
@@ -710,4 +787,30 @@ final class SelfTest {
                                       timestamp: 1.05, width: w, height: h, transform: pose.columnMajor, intrinsics: [186.7, 0, 0, 0, 186.7, 0, 128, 96, 1])
     try JSONEncoder().encode([record]).write(to: bundle.file("depth/frames.json"))
   }
+}
+
+@MainActor
+private final class WhiteBalanceTestDevice: WhiteBalanceDevice {
+  var deviceWhiteBalanceGains = AVCaptureDevice.WhiteBalanceGains(redGain: 1, greenGain: 1, blueGain: 1)
+  var maxWhiteBalanceGain: Float = 4
+  var supportsLock = true
+  var supportsAuto = true
+  var failLock = false
+  var locks = 0
+  var unlocks = 0
+  var unsafeWrites = 0
+  var writes: [AVCaptureDevice.WhiteBalanceMode] = []
+  private var hasAccess = false
+  var whiteBalanceMode: AVCaptureDevice.WhiteBalanceMode = .continuousAutoWhiteBalance {
+    didSet { if !hasAccess { unsafeWrites += 1 }; writes.append(whiteBalanceMode) }
+  }
+  func isWhiteBalanceModeSupported(_ mode: AVCaptureDevice.WhiteBalanceMode) -> Bool {
+    mode == .locked ? supportsLock : supportsAuto
+  }
+  func lockForConfiguration() throws {
+    locks += 1
+    if failLock { throw CocoaError(.fileReadNoPermission) }
+    hasAccess = true
+  }
+  func unlockForConfiguration() { unlocks += 1; hasAccess = false }
 }
