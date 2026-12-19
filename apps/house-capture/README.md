@@ -27,6 +27,7 @@ xcodebuild -project HouseCapture.xcodeproj -scheme HouseCapture -configuration R
 Or open the project in Xcode, pick your team under *Signing & Capabilities*, and run on the phone.
 
 For signing settings that survive project regeneration, see [Local signing setup](docs/signing.md).
+To build and sideload on your own iPhone and iPad (script, CI build), see [Build and sideload](docs/sideload.md).
 
 ## Rooms and scanning
 

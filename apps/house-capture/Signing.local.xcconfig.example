@@ -1,0 +1,4 @@
+// Copy to Signing.local.xcconfig (Git-ignored) and fill in your own values.
+// Team ID: Xcode → Settings → Apple Accounts → your team, or developer.apple.com → Membership.
+HOUSE_CAPTURE_BUNDLE_ID = com.yourcompany.housecapture
+DEVELOPMENT_TEAM = YOUR_TEAM_ID

@@ -47,10 +47,13 @@ targets:
     sources: [HouseCaptureTests]
     dependencies:
       - target: HouseCapture
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: com.wesbos.housecapture.tests
+        PRODUCT_BUNDLE_IDENTIFIER: $(HOUSE_CAPTURE_BUNDLE_ID).tests
 schemes:
   HouseCapture:
     build:

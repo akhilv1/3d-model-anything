@@ -1,0 +1,30 @@
+name: iOS app build
+# Compiles the capture app for iPhone and iPad and keeps an unsigned IPA for sideloading tools
+# that re-sign with your own Apple ID (see apps/house-capture/docs/sideload.md).
+# No signing secrets are used; signed builds happen on your Mac with scripts/build-ios.sh.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['apps/house-capture/**', '.github/workflows/ios-build.yml']
+  pull_request:
+    paths: ['apps/house-capture/**', '.github/workflows/ios-build.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Build (unsigned) and compile tests
+        run: apps/house-capture/scripts/build-ios.sh unsigned
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HouseCapture-unsigned-ipa
+          path: apps/house-capture/build/HouseCapture-unsigned.ipa
+          retention-days: 14
